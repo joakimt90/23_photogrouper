@@ -2,13 +2,13 @@ import type { NextConfig } from "next";
 import { execFileSync } from "child_process";
 import withPWAInit from "@ducanh2912/next-pwa";
 
-// MJ-104: build provenance for the in-app version ticker. Null when git is
+// MJ-104: build provenance for the in-app version ticker. Undefined when git is
 // unavailable so the ticker degrades to version-only.
-function git(args: string[]): string | null {
+function git(args: string[]): string | undefined {
   try {
     return execFileSync("git", ["-C", process.cwd(), ...args], { timeout: 5000 }).toString().trim();
   } catch {
-    return null;
+    return undefined;
   }
 }
 
