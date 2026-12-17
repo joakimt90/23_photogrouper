@@ -73,3 +73,4 @@ test-results/
 *.zip
 *.tar.gz
 node_modules/
+.mimosa/
