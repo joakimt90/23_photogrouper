@@ -216,7 +216,7 @@ npm run lint    # Run ESLint
 - Designed for static/edge deployment
 - Recommended platform: **Vercel**
 - Live instance: **[photogrouper.com](https://photogrouper.com)**
-- No server-side data storage or API routes
+- No server-side data storage. The only API route, `/api/handoff`, is disabled unless `PG_HANDOFF_ENABLED=1`; when enabled it accepts same-origin loopback requests only and writes to a local intake folder
 
 ---
 

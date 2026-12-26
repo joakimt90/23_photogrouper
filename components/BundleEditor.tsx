@@ -7,6 +7,7 @@ import {
   BUNDLE_RATIOS, DEFAULT_BUNDLE_CROP, exportBundle, postingPlacement, saveBundle,
   type BundleCrop, type BundleDraft, type BundleItem, type BundlePage, type BundleRatio,
 } from '@/utils/bundles';
+import { isVideoFile } from '@/utils/media';
 
 interface Props {
   draft: BundleDraft;
@@ -14,9 +15,8 @@ interface Props {
   onBack: () => void;
   onSaved: () => void;
   initiallySaved?: boolean;
+  notice?: string;
 }
-
-const isVideoFile = (file: { name: string; type?: string }) => file.type?.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
 
 function useFileUrl(file: File) {
   const [source, setSource] = useState<{ file: File; url: string } | null>(null);
@@ -93,15 +93,15 @@ function CropPreview({ item, ratio, background, onCrop, disabled }: {
 
 const controlClass = 'min-h-10 rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100 disabled:opacity-40';
 
-export default function BundleEditor({ draft, onChange, onBack, onSaved, initiallySaved = false }: Props) {
-  const pages = draft.pages ?? [{ id: draft.id, items: draft.items, ratio: draft.ratio, width: draft.width, background: draft.background }];
+export default function BundleEditor({ draft, onChange, onBack, onSaved, initiallySaved = false, notice = '' }: Props) {
+  const { pages } = draft;
   const [pageIndex, setPageIndex] = useState(pages[0].id);
   const activePage = pages.find((page) => page.id === pageIndex) ?? pages[0];
   const [activeId, setActiveId] = useState(activePage.items[0]?.id);
   const [savedDraft, setSavedDraft] = useState<BundleDraft | null>(initiallySaved ? draft : null);
   const [includePosting, setIncludePosting] = useState(false);
   const [busy, setBusy] = useState<'save' | 'export' | null>(null);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(notice);
   const [error, setError] = useState('');
   const dragging = useRef<string | null>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -110,6 +110,8 @@ export default function BundleEditor({ draft, onChange, onBack, onSaved, initial
   const preset = BUNDLE_RATIOS.find((candidate) => candidate.id === activePage.ratio) ?? BUNDLE_RATIOS[0];
   const isSaved = savedDraft === draft;
   const validName = draft.name.trim().length > 0 && draft.name.trim().length <= 80;
+  const canFrame = pages.some((page) => page.ratio !== 'original');
+  const postingOn = includePosting && canFrame;
   const update = (patch: Partial<BundleDraft>) => {
     onChange({ ...draft, ...patch, updatedAt: Date.now() });
     setMessage('');
@@ -170,7 +172,7 @@ export default function BundleEditor({ draft, onChange, onBack, onSaved, initial
     if (!validName || busy) return;
     setBusy('export'); setError(''); setMessage('Preparing ZIP…');
     try {
-      const blob = await exportBundle(draft, includePosting && draft.ratio !== 'original', setMessage);
+      const blob = await exportBundle(draft, includePosting, setMessage);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -188,7 +190,7 @@ export default function BundleEditor({ draft, onChange, onBack, onSaved, initial
   return <main className="flex min-h-dvh flex-col bg-slate-950 text-slate-100">
     <header className="flex flex-wrap items-center gap-3 border-b border-slate-700 px-4 py-3">
       <button type="button" onClick={onBack} disabled={!!busy} className={controlClass}><ArrowLeft className="mr-1 inline h-4 w-4" /> Photos</button>
-      <div className="flex-1"><h1 className="text-base font-semibold">Post bundle</h1><p className="text-xs text-slate-400">{pages.length} page{pages.length === 1 ? '' : 's'} · {pages.reduce((sum, page) => sum + page.items.length, 0)} images{pages.length > 1 ? ` · ${activePage.items.length} on this page` : ''} · <span role="status">{isSaved ? 'Saved locally' : 'Unsaved changes'}</span></p></div>
+      <div className="flex-1"><h1 className="text-base font-semibold">Post bundle</h1><p className="text-xs text-slate-400">{pages.length} page{pages.length === 1 ? '' : 's'} · {pages.reduce((sum, page) => sum + page.items.length, 0)} items{pages.length > 1 ? ` · ${activePage.items.length} on this page` : ''} · <span role="status">{isSaved ? 'Saved locally' : 'Unsaved changes'}</span></p></div>
       <button type="button" onClick={() => void save()} disabled={!!busy || !validName} className={controlClass}><Save className="mr-1 inline h-4 w-4" />{busy === 'save' ? 'Saving…' : 'Save draft'}</button>
       <button type="button" onClick={() => void download()} disabled={!!busy || !validName} className={`${controlClass} border-blue-400 bg-blue-500 font-medium text-white`}><Download className="mr-1 inline h-4 w-4" />{busy === 'export' ? 'Preparing ZIP…' : 'Download ZIP'}</button>
     </header>
@@ -282,7 +284,7 @@ export default function BundleEditor({ draft, onChange, onBack, onSaved, initial
                 <button type="button" onClick={() => updateCrop({ ...DEFAULT_BUNDLE_CROP })} className={controlClass}><RotateCcw className="mr-1 inline h-4 w-4" />Reset this crop</button>
               </fieldset>
             )}
-            <div className="border-t border-slate-700 pt-4"><label className="flex items-start gap-2 text-sm"><input aria-label="Include posting copies" type="checkbox" checked={includePosting && activePage.ratio !== 'original'} disabled={activePage.ratio === 'original'} onChange={(event) => setIncludePosting(event.target.checked)} className="mt-1" /><span>Include posting copies<small className="mt-1 block text-xs leading-relaxed text-slate-400">{includePosting && activePage.ratio !== 'original' ? 'images/ contains framed JPEGs; originals/ retains untouched source files for recovery.' : 'images/ contains untouched originals. Crop settings are saved, but are not applied to those files.'}</small></span></label></div>
+            <div className="border-t border-slate-700 pt-4"><label className="flex items-start gap-2 text-sm"><input aria-label="Include posting copies" type="checkbox" checked={postingOn} disabled={!canFrame} onChange={(event) => setIncludePosting(event.target.checked)} className="mt-1" /><span>Include posting copies<small className="mt-1 block text-xs leading-relaxed text-slate-400">{postingOn ? 'images/ contains framed JPEGs for pages with a ratio; videos and original-ratio pages stay untouched. originals/ retains every source file for recovery.' : canFrame ? 'images/ contains untouched originals. Crop settings are saved, but are not applied to those files.' : 'Choose a ratio on any page to prepare posting copies.'}</small></span></label></div>
             <p className="flex items-start gap-2 text-xs leading-relaxed text-slate-300"><Check className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />Originals and their embedded metadata are retained. Includes POSTING_PLAN.md for scheduling.</p>
           </section>
         </div>

@@ -10,13 +10,13 @@ import { saveCollage, DEFAULT_EXPORT_OPTIONS, DEFAULT_COMPARISON_LABELS, type Ex
 import { PhotoEdits, DEFAULT_EDITS, CollageStyle, DEFAULT_STYLE } from '@/utils/photoEdits';
 import { DEFAULT_WORKFLOW, type WorkflowConfig } from '@/utils/workflows';
 import { trackProductEvent } from '@/utils/analytics';
+import { MAX_IMAGE_BYTES } from '@/utils/media';
 
 import { PhotoData } from '@/types/photo';
 
 type AppPhase = 'home' | 'selection' | 'editor';
 
 const MAX_PHOTOS = 9;
-const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 
 const initAssignments = (template: CollageTemplate, photoCount: number) => {
   const assignments = new Map<string, number>();
@@ -123,7 +123,7 @@ export default function PhotoGrouperApp({ workflow = DEFAULT_WORKFLOW }: PhotoGr
     let failed = 0;
     try {
       for (const [index, original] of files.entries()) {
-        if (original.size > MAX_SOURCE_BYTES) { failed += 1; continue; }
+        if (original.size > MAX_IMAGE_BYTES) { failed += 1; continue; }
         const url = URL.createObjectURL(original);
         const image = new window.Image();
         try {

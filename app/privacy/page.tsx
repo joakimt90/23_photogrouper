@@ -19,7 +19,7 @@ export default function PrivacyPage() {
       </Link>
 
       <h1 className="mt-8 text-3xl font-bold text-slate-900">Privacy Policy</h1>
-      <p className="mt-2 text-sm text-slate-500">Effective date: July 22, 2026</p>
+      <p className="mt-2 text-sm text-slate-500">Effective date: December 26, 2026</p>
 
       <p className="mt-6">
         Photo Grouper is built privacy-first. This policy explains, in plain
@@ -47,7 +47,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>No photo uploads, ever.</strong> There is no server that
-          receives, stores, or sees your images.
+          receives, stores, or sees your images. The only exception is an
+          optional local handoff that is off unless the person running the
+          server turns it on.
         </li>
         <li>
           The only data collected is{" "}
@@ -79,6 +81,25 @@ export default function PrivacyPage() {
           browser data is cleared. Nothing is saved to a server.
         </li>
       </ul>
+
+      <h2 className="mt-10 text-xl font-semibold text-slate-900">
+        Optional local handoff
+      </h2>
+      <p className="mt-3">
+        Photo Grouper includes a &quot;Send to…&quot; handoff for companion apps
+        on the same computer. It is <strong>disabled by default</strong>,
+        including on the official hosted site, where the send controls are
+        hidden and the server refuses every handoff request.
+      </p>
+      <p className="mt-3">
+        When the operator of a self-hosted copy enables it and runs the server
+        on that computer only, pressing a send button sends that one rendered
+        collage to the local server, which saves it to a local intake folder and
+        may pass its local path to a companion app on the same computer. The
+        server accepts these requests only from pages on the same computer.
+        Nothing is sent to Photo Grouper or any internet service. If you use a
+        copy hosted by someone else, ask them whether they enabled it.
+      </p>
 
       <h2 className="mt-10 text-xl font-semibold text-slate-900">
         What we collect

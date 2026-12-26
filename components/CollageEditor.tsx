@@ -138,18 +138,24 @@ export default function CollageEditor({
 
     // ----- MJ-072 companion readiness pulses (:47823 / :3301) -----
     const [companionStatus, setCompanionStatus] = useState<CompanionStatus | null>(null);
+    // Local handoff is off unless the operator enabled it on this server; hosted copies never send images.
+    const [handoffEnabled, setHandoffEnabled] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
+        let timer = 0;
         const poll = async () => {
             try {
                 const response = await fetch('/api/handoff');
                 const data = await response.json();
-                if (!cancelled && response.ok) setCompanionStatus(data);
+                if (cancelled || !response.ok) return;
+                if (data.enabled === false) { setHandoffEnabled(false); window.clearInterval(timer); return; }
+                setHandoffEnabled(true);
+                setCompanionStatus(data);
             } catch { /* companions offline is a normal state; pills stay dim */ }
         };
         poll();
-        const timer = window.setInterval(poll, 15000);
+        timer = window.setInterval(poll, 15000);
         return () => {
             cancelled = true;
             window.clearInterval(timer);
@@ -173,6 +179,7 @@ export default function CollageEditor({
     }, [handoffToast]);
 
     const handleHandoff = useCallback(async (target: HandoffTarget) => {
+        if (!handoffEnabled) return;
         setSendMenuOpen(false);
         setHandoffBusy(target);
         setHandoffToast(null);
@@ -225,7 +232,7 @@ export default function CollageEditor({
         } finally {
             setHandoffBusy(null);
         }
-    }, [selectedTemplate, photoAssignments, photos, slotEdits, collageStyle, outputAspectRatio, exportOptions, comparisonLabels]);
+    }, [handoffEnabled, selectedTemplate, photoAssignments, photos, slotEdits, collageStyle, outputAspectRatio, exportOptions, comparisonLabels]);
 
     const aspectRatio = outputAspectRatio ?? selectedTemplate.aspectRatio;
     const styleScale = previewWidth / PREVIEW_REFERENCE_WIDTH;
@@ -339,6 +346,7 @@ export default function CollageEditor({
                 </div>
 
                 <div className="flex items-center gap-2">
+                    {handoffEnabled && <>
                     <button
                         onClick={() => handleHandoff('framecrop')}
                         disabled={handoffBusy !== null}
@@ -393,6 +401,7 @@ export default function CollageEditor({
                             </div>
                         )}
                     </div>
+                    </>}
                     <button
                         onClick={onSave}
                         disabled={isSaving}
@@ -563,6 +572,7 @@ export default function CollageEditor({
                                 comparisonLabels={comparisonLabels}
                                 onUpdateComparisonLabels={onUpdateComparisonLabels}
                                 onHandoff={handleHandoff}
+                                handoffEnabled={handoffEnabled}
                                 handoffBusy={handoffBusy}
                                 handoffToast={handoffToast}
                                 companionStatus={companionStatus}
@@ -1201,7 +1211,7 @@ function FiltersTab({
 
 function FormatTab({
     activeRatio, onSelect, exportOptions, onUpdateExportOptions, comparisonLabels, onUpdateComparisonLabels,
-    onHandoff, handoffBusy, handoffToast, companionStatus,
+    onHandoff, handoffEnabled, handoffBusy, handoffToast, companionStatus,
 }: {
     activeRatio: number | null;
     onSelect: (ratio: number | null) => void;
@@ -1210,6 +1220,7 @@ function FormatTab({
     comparisonLabels: ComparisonLabels;
     onUpdateComparisonLabels: (updates: Partial<ComparisonLabels>) => void;
     onHandoff: (target: HandoffTarget) => void;
+    handoffEnabled: boolean;
     handoffBusy: HandoffTarget | null;
     handoffToast: { ok: boolean; message: string } | null;
     companionStatus: CompanionStatus | null;
@@ -1330,7 +1341,7 @@ function FormatTab({
                 )}
             </div>
 
-            <div className="border-t border-slate-800 pt-5">
+            {handoffEnabled && <div className="border-t border-slate-800 pt-5">
                 <p className="mb-2 text-xs uppercase tracking-wide text-slate-400">Media triad dispatch</p>
                 <div className="space-y-2 rounded-2xl border border-white/10 bg-slate-900 p-3">
                     <CompanionPills status={companionStatus} />
@@ -1363,7 +1374,7 @@ function FormatTab({
                         </p>
                     )}
                 </div>
-            </div>
+            </div>}
         </div>
     );
 }

@@ -8,9 +8,10 @@
     "build": "npm run prepare:compression-worker && next build --webpack && npm run verify:pwa",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx scripts/photo-edits.test.mjs && tsx scripts/product-features.test.mjs && tsx scripts/gallery.test.mjs && tsx scripts/layout-geometry.test.mjs && tsx scripts/bundles.test.mjs && tsx scripts/clustering.test.mjs && tsx scripts/handoff.test.mjs && tsx scripts/snapping.test.mjs",
+    "test": "tsx scripts/csp.test.mjs && tsx scripts/photo-edits.test.mjs && tsx scripts/product-features.test.mjs && tsx scripts/media.test.mjs && tsx scripts/gallery.test.mjs && tsx scripts/layout-geometry.test.mjs && tsx scripts/bundles.test.mjs && tsx scripts/bundle-pages.test.mjs && tsx scripts/bundle-zip.test.mjs && tsx scripts/bundle-posting.test.mjs && tsx scripts/clustering.test.mjs && tsx scripts/handoff.test.mjs && tsx scripts/handoff-boundary.test.mjs && tsx scripts/snapping.test.mjs",
     "prepare:compression-worker": "node scripts/prepare-compression-worker.mjs",
-    "verify:pwa": "node scripts/verify-pwa.mjs"
+    "verify:pwa": "node scripts/verify-pwa.mjs",
+    "test:browser": "node scripts/browser-regression.mjs"
   },
   "dependencies": {
     "@ducanh2912/next-pwa": "10.2.9",

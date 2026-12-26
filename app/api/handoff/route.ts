@@ -11,8 +11,27 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MAX_BYTES = 25 * 1024 * 1024;
-const MAX_IMAGE_PIXEL_PROOF = 64; // sanity cap on base64 header length
 const PROBE_TIMEOUT_MS = 1500;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/** Handoff writes to this machine's disk, so a local operator must turn it on explicitly. */
+const handoffEnabled = () => process.env.PG_HANDOFF_ENABLED === '1';
+
+/**
+ * Rejects requests that are not from this machine's own page. Headers can be forged by other
+ * programs, so the server must also listen on loopback only; this check stops web pages.
+ */
+function handoffRejection(request: Request): { error: string; status: number } | null {
+  if (!handoffEnabled()) return { error: 'Local handoff is not enabled on this server.', status: 404 };
+  let host: URL;
+  try { host = new URL(`http://${request.headers.get('host') ?? new URL(request.url).host}`); } catch { return { error: 'Handoff accepts loopback requests only.', status: 403 }; }
+  const addresses = [request.headers.get('x-real-ip'), ...(request.headers.get('x-forwarded-for') ?? '').split(',')].map((value) => value?.trim()).filter(Boolean);
+  if (!LOOPBACK_HOSTS.has(host.hostname) || addresses.some((address) => !LOOPBACK_ADDRESSES.has(address!))) return { error: 'Handoff accepts loopback requests only.', status: 403 };
+  const origin = request.headers.get('origin'), site = request.headers.get('sec-fetch-site');
+  if ((site && site !== 'same-origin' && site !== 'none') || (origin !== null && origin !== `${new URL(request.url).protocol}//${host.host}`)) return { error: 'Handoff accepts same-origin requests only.', status: 403 };
+  return null;
+}
 const POST_TIMEOUT_MS = 5000;
 const HANDOFF_TARGETS = new Set(['uploadqueue', 'fileconverter', 'framecrop']);
 const IMAGE_EXTENSIONS: Record<string, string> = {
@@ -144,7 +163,10 @@ function identityName(identity: unknown): string | null {
  * MJ-072 companion readiness for the dispatch pulse pills. Loopback-only
  * probes of both /api/app-identity endpoints; never throws.
  */
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
+  if (!handoffEnabled()) return Response.json({ ok: true, enabled: false });
+  const rejection = handoffRejection(request);
+  if (rejection) return fail(rejection.error, rejection.status);
   const [framecrop, fileconverter] = await Promise.all([
     probeIdentity(frameCropBase()),
     probeIdentity(fileConverterBase()),
@@ -153,10 +175,13 @@ export async function GET(): Promise<Response> {
     ok: true,
     framecrop: { online: framecrop.online, name: identityName(framecrop.identity), port: 47823 },
     fileconverter: { online: fileconverter.online, name: identityName(fileconverter.identity), port: 3301 },
+    enabled: true,
   });
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const rejection = handoffRejection(request);
+  if (rejection) return fail(rejection.error, rejection.status);
   let body: Record<string, unknown>;
   try {
     body = await request.json();

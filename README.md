@@ -20,6 +20,16 @@ Photo Grouper is a [Next.js](https://nextjs.org) PWA for turning 2–9 photos in
 - **⚡ No account, no friction** — open it and start; nothing to sign up for.
 - **🪶 Lightweight** — no image backend, no storage, no AI inference. Just a static client-side app.
 
+## Optional local handoff
+
+The collage editor can send a finished collage to companion apps on the same computer. This handoff is **off by default**, including on hosted deployments: the send controls stay hidden and `/api/handoff` refuses every request. A local operator can enable it by starting the server on loopback only, for example:
+
+```bash
+PG_HANDOFF_ENABLED=1 npm run start -- --hostname 127.0.0.1
+```
+
+With handoff enabled, the server accepts requests only from pages on the same computer, saves the collage to `PG_HANDOFF_INTAKE_DIR` (default `~/Desktop/UpQueue_Intake`), and contacts companion apps only on `127.0.0.1`. Do not enable it on a server that other people can reach.
+
 ## Local gallery integration
 
 The local development version adds a browser-only photo library before the collage editor.

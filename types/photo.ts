@@ -9,7 +9,7 @@ export interface LocalPhoto {
     width: number;
     height: number;
     timestamp?: number | string | Date | null;
-    exif?: Record<string, any>;
+    exif?: Record<string, unknown>;
     aspectRatio?: number;
     dominantOrientation?: "portrait" | "landscape" | "square";
 }

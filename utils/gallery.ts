@@ -1,3 +1,7 @@
+import { isImportable, isVideoFile } from './media';
+
+export { isImageFile, isMediaFile, isVideoFile } from './media';
+
 export type TileShape = 'original' | 'landscape' | 'square' | 'portrait';
 export interface GallerySettings {
   shape: TileShape;
@@ -35,29 +39,23 @@ export function readGallerySettings(value: unknown): GallerySettings {
     sort: ['name', 'newest', 'oldest', 'manual'].includes(source.sort ?? '') ? source.sort! : 'name',
   };
 }
-export function isImageFile(file: Pick<File, 'type' | 'name'>) {
-  return file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|bmp|svg|heic|heif|tiff?)$/i.test(file.name);
-}
-export function isVideoFile(file: Pick<File, 'type' | 'name'>) {
-  return file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|avi|wmv)$/i.test(file.name);
-}
-export function isMediaFile(file: Pick<File, 'type' | 'name'>) {
-  return isImageFile(file) || isVideoFile(file);
-}
 export function appendGalleryAssets(existing: GalleryAsset[], files: File[], makeId = () => crypto.randomUUID()) {
   const known = new Set(existing.map((asset) => asset.file));
   const additions: GalleryAsset[] = [];
   for (const file of files) {
-    const isVid = isVideoFile(file);
-    const isImg = isImageFile(file);
-    if ((!isImg && !isVid) || known.has(file)) continue;
-    const maxSize = isVid ? 500 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (file.size > maxSize) continue;
+    if (known.has(file) || !isImportable(file)) continue;
     known.add(file);
     const path = file.webkitRelativePath || file.name;
-    additions.push({ id: makeId(), file, path, folder: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', isVideo: isVid });
+    additions.push({ id: makeId(), file, path, folder: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', isVideo: isVideoFile(file) });
   }
   return [...existing, ...additions];
+}
+/** Returns every page of a reopened bundle to the library under its stored item identities. */
+export function appendBundleAssets(existing: GalleryAsset[], bundle: { name: string; pages: Array<{ items: Array<{ id: string; file: File }> }> }): GalleryAsset[] {
+  const known = new Set(existing.map((asset) => asset.id));
+  const folder = `Bundle ${bundle.name}`;
+  return [...existing, ...bundle.pages.flatMap((page) => page.items).filter((item) => !known.has(item.id))
+    .map(({ id, file }) => ({ id, file, path: `${folder}/${file.name}`, folder, isVideo: isVideoFile(file) }))];
 }
 export function gridGeometry(width: number, settings: GallerySettings) {
   const columns = Math.max(1, Math.floor((width + settings.gap) / (settings.size + settings.gap)));
@@ -65,14 +63,16 @@ export function gridGeometry(width: number, settings: GallerySettings) {
   const ratio = settings.shape === 'landscape' ? 4 / 3 : settings.shape === 'portrait' ? 3 / 4 : 1;
   return { columns, cellWidth, cellHeight: cellWidth / ratio, rowHeight: cellWidth / ratio + settings.gap };
 }
+/** Adds up to `max` in total. An existing selection already above `max` is never cut down. */
 export function toggleSelection(ids: string[], orderedIds: string[], id: string, anchor: string | null, range: boolean, max: number) {
   const position = orderedIds.indexOf(id);
   const anchorPosition = anchor ? orderedIds.indexOf(anchor) : -1;
   if (range && position >= 0 && anchorPosition >= 0) {
-    const batch = orderedIds.slice(Math.min(position, anchorPosition), Math.max(position, anchorPosition) + 1);
-    return Array.from(new Set([...ids, ...batch])).slice(0, max);
+    const batch = orderedIds.slice(Math.min(position, anchorPosition), Math.max(position, anchorPosition) + 1).filter((value) => !ids.includes(value));
+    return [...ids, ...batch.slice(0, Math.max(0, max - ids.length))];
   }
-  return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id].slice(0, max);
+  if (ids.includes(id)) return ids.filter((value) => value !== id);
+  return ids.length < max ? [...ids, id] : ids;
 }
 
 // A shared decode queue bounds transient image memory; the cache stores small blobs, never originals.

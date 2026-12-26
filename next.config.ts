@@ -47,6 +47,7 @@ const nextConfig: NextConfig = {
               "script-src 'self' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' blob: data:",
+              "media-src 'self' blob:",
               "worker-src 'self' blob:",
               "connect-src 'self' blob: http://127.0.0.1:* http://localhost:*",
               "font-src 'self' data:",

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ChangeEvent, type CSSProperties } from 'react';
 import Image from 'next/image';
 import BundleEditor from '@/components/BundleEditor';
-import { createBundle, listBundles, loadBundle, restoreBundleZip, type BundleDraft } from '@/utils/bundles';
+import { BUNDLE_SELECTION_LIMIT, bundleItems, listBundles, loadBundle, reconcileBundle, restoreBundleZip, type BundleDraft } from '@/utils/bundles';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Lightbox from 'yet-another-react-lightbox';
 import Zoom from 'yet-another-react-lightbox/plugins/zoom';
@@ -11,7 +11,8 @@ import Fullscreen from 'yet-another-react-lightbox/plugins/fullscreen';
 import Counter from 'yet-another-react-lightbox/plugins/counter';
 import Thumbnails from 'yet-another-react-lightbox/plugins/thumbnails';
 import { ArrowLeft, ArrowRight, Check, ChevronUp, FolderOpen, Images, Layers, Search, X, Expand, GripVertical } from 'lucide-react';
-import { DEFAULT_GALLERY_SETTINGS, GALLERY_SETTINGS_KEY, ThumbnailPool, appendGalleryAssets, gridGeometry, isImageFile, isVideoFile, readGallerySettings, toggleSelection, moveBefore, replaceVisibleOrder, suggestColourOrder, type GalleryAsset, type GallerySettings } from '@/utils/gallery';
+import { DEFAULT_GALLERY_SETTINGS, GALLERY_SETTINGS_KEY, ThumbnailPool, appendBundleAssets, appendGalleryAssets, gridGeometry, readGallerySettings, toggleSelection, moveBefore, replaceVisibleOrder, suggestColourOrder, type GalleryAsset, type GallerySettings } from '@/utils/gallery';
+import { isImportable } from '@/utils/media';
 import { clusterPhotos, selectBestTemplate, type PhotoCluster } from '@/utils/clustering';
 import { TEMPLATES } from '@/utils/templates';
 import type { LocalPhoto } from '@/types/photo';
@@ -121,7 +122,7 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
   const [bundleSelected, setBundleSelected] = useState<string[]>([]);
   const selected = intent === 'bundle' ? bundleSelected : collageSelected;
   const setSelected = intent === 'bundle' ? setBundleSelected : setCollageSelected;
-  const maxPhotos = intent === 'bundle' ? 20 : SHORTLIST_CAP;
+  const maxPhotos = intent === 'bundle' ? BUNDLE_SELECTION_LIMIT : SHORTLIST_CAP;
   const selectionLabel = intent === 'bundle' ? 'bundle' : 'collage';
   // Trim mode: the shortlist can exceed the workflow's collage limit, so creating a
   // collage from >collageMaxPhotos opens a pick-what-to-use step instead of truncating silently.
@@ -130,13 +131,14 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
   const [bundleDraft, setBundleDraft] = useState<BundleDraft | null>(null);
   const [bundleOpen, setBundleOpen] = useState(false);
   const [bundleSaved, setBundleSaved] = useState(false);
+  const [bundleNotice, setBundleNotice] = useState('');
   const [savedBundles, setSavedBundles] = useState<Array<{ id: string; name: string; count: number; updatedAt: number }>>([]);
   const [showBundles, setShowBundles] = useState(false);
   const [bundleBusy, setBundleBusy] = useState(false);
   const restoreInput = useRef<HTMLInputElement>(null);
   const refreshBundles = useCallback(async () => {
-    try { setSavedBundles(await listBundles()); }
-    catch { setNotice('Saved bundles could not be read. You can still select photos and export a recovery ZIP.'); }
+    try { setSavedBundles(await listBundles()); return true; }
+    catch { setNotice('Saved bundles could not be read. You can still select photos and export a recovery ZIP.'); return false; }
   }, []);
   useEffect(() => { void refreshBundles(); }, [refreshBundles]);
   const [settings, setSettings] = useState<GallerySettings>(DEFAULT_GALLERY_SETTINGS);
@@ -190,14 +192,8 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
   const addFiles = useCallback((files: File[]) => {
     setSuggestion(null);
     setAssets((old) => appendGalleryAssets(old, files));
-    const skipped = files.filter((file) => {
-      const isVid = isVideoFile(file);
-      const isImg = isImageFile(file);
-      if (!isImg && !isVid) return true;
-      const maxSize = isVid ? 500 * 1024 * 1024 : 25 * 1024 * 1024;
-      return file.size > maxSize;
-    }).length;
-    setNotice(skipped ? `${skipped} unsupported or oversized files skipped. Originals are unchanged.` : '');
+    const skipped = files.filter((file) => !isImportable(file)).length;
+    setNotice(skipped ? `${skipped} unsupported or oversized files skipped. Images can be up to 25 MiB and videos up to 500 MiB. Originals are unchanged.` : '');
   }, []);
   const inputChanged = (event: ChangeEvent<HTMLInputElement>) => {
     addFiles(Array.from(event.target.files || [])); event.target.value = '';
@@ -356,7 +352,7 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
   }, [displayAssets, rows, geometry.columns]);
   const select = (id: string, range = false) => {
-    if (!selected.includes(id) && selected.length >= maxPhotos) setNotice(`Your ${selectionLabel} has ${maxPhotos} photos. Remove one to choose another.`);
+    if (!selected.includes(id) && selected.length >= maxPhotos) setNotice(`Your ${selectionLabel} has ${selected.length} items and the limit is ${maxPhotos}. Remove some to choose another.`);
     const previousAnchor = anchor.current;
     setSelected((old) => toggleSelection(old, displayAssets.map((asset) => asset.id), id, previousAnchor, range, maxPhotos));
     anchor.current = id;
@@ -372,22 +368,23 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
       requestAnimationFrame(() => requestAnimationFrame(() => viewport.current?.querySelector<HTMLButtonElement>(`[data-asset-id="${asset.id}"] .gallery-image`)?.focus()));
     }
   };
+  // Unsaved bundle edits live only in this tab, so anything that replaces them asks first.
+  const draftAtRisk = !!bundleDraft && !bundleSaved;
+  const confirmReplaceDraft = (action: string) => !draftAtRisk || window.confirm(`${action} Unsaved changes to "${bundleDraft.name.trim() || 'Untitled bundle'}" will be discarded. Download a ZIP first to keep them.`);
   const openStoredBundle = (draft: BundleDraft, saved: boolean) => {
-    // A reopened bundle adds its own snapshot to the library; filenames never establish identity.
-    const items = draft.items.map((item) => ({ ...item, id: crypto.randomUUID() }));
-    setAssets((old) => [...old, ...items.map((item) => ({ id: item.id, file: item.file, path: `Bundle ${draft.name}/${item.file.name}`, folder: `Bundle ${draft.name}` }))]);
-    setBundleSelected(items.map((item) => item.id));
-    setBundleDraft({ ...draft, items }); setBundleSaved(saved); setBundleOpen(true);
+    // Stored item IDs become the gallery IDs, so later selection edits map back to the same items.
+    setAssets((old) => appendBundleAssets(old, draft));
+    setBundleSelected(bundleItems(draft).map((item) => item.id));
+    setBundleDraft(draft); setBundleSaved(saved); setBundleNotice(''); setBundleOpen(true);
     setIntent('bundle'); setShowBundles(false); setSuggestion(null);
   };
   const prepareBundle = () => {
-    const files = selectedAssets.map((asset) => asset.file);
-    let fresh: BundleDraft;
-    try { fresh = createBundle(files); } catch (error) { setNotice(error instanceof Error ? error.message : 'These photos could not be prepared.'); return; }
-    const existing = new Map(bundleDraft?.items.map((item) => [item.id, item]) ?? []);
-    const items = selectedAssets.map((asset) => ({ id: asset.id, file: asset.file, crop: existing.get(asset.id)?.crop ?? fresh.items[0].crop }));
-    setBundleDraft(bundleDraft ? { ...bundleDraft, items, updatedAt: Date.now() } : { ...fresh, items });
-    setBundleSaved(false); setBundleOpen(true);
+    try {
+      const { draft, moved } = reconcileBundle(bundleDraft, selectedAssets);
+      if (draft !== bundleDraft) { setBundleDraft(draft); setBundleSaved(false); }
+      setBundleNotice(moved.length ? `${moved.length} reordered item${moved.length === 1 ? ' now uses' : 's now use'} the ratio, width and background of ${moved.length === 1 ? 'its' : 'their'} new page. Crops, titles and captions are unchanged.` : '');
+      setNotice(''); setBundleOpen(true);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'These items could not be prepared.'); }
   };
   const startTrim = () => {
     setTrimIds(selected.slice(0, collageMaxPhotos));
@@ -458,10 +455,13 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
     <input ref={restoreInput} type="file" accept=".zip,application/zip" hidden onChange={(event) => {
       const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
       setBundleBusy(true); setNotice('Checking bundle backup…');
-      void restoreBundleZip(file).then((draft) => { openStoredBundle(draft, false); setNotice('Backup restored as an unsaved draft. Save it locally when ready.'); }).catch((error) => setNotice(error instanceof Error ? error.message : 'Could not restore this backup.')).finally(() => setBundleBusy(false));
+      void restoreBundleZip(file).then((draft) => {
+        if (!confirmReplaceDraft('Restore this backup?')) { setNotice('Restore cancelled. Your unsaved bundle is unchanged.'); return; }
+        openStoredBundle(draft, false); setNotice('Backup restored as an unsaved draft. Save it locally when ready.');
+      }).catch((error) => setNotice(error instanceof Error ? error.message : 'Could not restore this backup.')).finally(() => setBundleBusy(false));
     }} />
     <header className="gallery-header">
-      <button className="gallery-icon" onClick={onBack} aria-label="Back to home" disabled={isProcessing || bundleBusy}><ArrowLeft size={18} /></button>
+      <button className="gallery-icon" onClick={() => { if (confirmReplaceDraft('Leave the photo library?')) onBack(); }} aria-label="Back to home" disabled={isProcessing || bundleBusy}><ArrowLeft size={18} /></button>
       <div><h1>Photo library</h1><span>{assets.length.toLocaleString()} images · {visible.length.toLocaleString()} shown{indexed < assets.length ? ` · indexing ${indexed}/${assets.length}` : ''}{errors ? ` · ${errors} cannot preview` : ''}</span></div>
       <div className="gallery-import"><button onClick={() => fileInput.current?.click()} disabled={isProcessing || bundleBusy}><Images size={16} /> Add images</button><button onClick={() => folderInput.current?.click()} disabled={isProcessing || bundleBusy}><FolderOpen size={16} /> Open folder</button></div>
     </header>
@@ -473,10 +473,19 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
         setNotice('New bundle. Choose up to 20 images, then Prepare bundle. Existing saved bundles are unchanged.');
       }}>New bundle</button>}
       <button className="gallery-action" aria-expanded={showBundles} onClick={() => { setShowBundles((old) => !old); void refreshBundles(); }}>Saved bundles ({savedBundles.length})</button>
-      <button className="gallery-action" onClick={() => restoreInput.current?.click()}>Restore bundle ZIP</button>
-      {bundleDraft && !bundleOpen && <button className="gallery-action" onClick={() => setBundleOpen(true)}>Resume {bundleDraft.name}</button>}
+      <button className="gallery-action" onClick={() => restoreInput.current?.click()} disabled={bundleBusy}>Restore bundle ZIP</button>
+      {bundleDraft && !bundleOpen && <button className="gallery-action" onClick={() => { setBundleNotice(''); setBundleOpen(true); }}>Resume {bundleDraft.name}</button>}
     </div>
-    {showBundles && <section className="gallery-saved-bundles" aria-label="Saved bundles"><strong>Saved on this browser</strong><p>Editable drafts include photos. Export a ZIP backup before clearing browser data.</p>{!savedBundles.length && <p>No saved bundles yet.</p>}{savedBundles.map((bundle) => <button key={bundle.id} disabled={bundleBusy} onClick={() => { setBundleBusy(true); void loadBundle(bundle.id).then((draft) => openStoredBundle(draft, true)).catch((error) => setNotice(error instanceof Error ? error.message : 'Could not open bundle.')).finally(() => setBundleBusy(false)); }}>{bundle.name} · {bundle.count} images · {new Date(bundle.updatedAt).toLocaleDateString()}</button>)}</section>}
+    {showBundles && <section className="gallery-saved-bundles" aria-label="Saved bundles"><strong>Saved on this browser</strong><p>Editable drafts include photos. Export a ZIP backup before clearing browser data.</p>{!savedBundles.length && <p>No saved bundles yet.</p>}{savedBundles.map((bundle) => <button key={bundle.id} disabled={bundleBusy} onClick={() => {
+          if (bundle.id !== bundleDraft?.id && !confirmReplaceDraft(`Open "${bundle.name}"?`)) return;
+          setBundleBusy(true);
+          void loadBundle(bundle.id).then((draft) => openStoredBundle(draft, true)).catch(async (error) => {
+            const message = error instanceof Error ? error.message : 'Could not open bundle.';
+            // Refresh first: a successful listing clears the notice.
+            const listed = /not found/.test(message) ? await refreshBundles() : true;
+            setNotice(listed ? message : `${message} Saved bundles could not be read.`);
+          }).finally(() => setBundleBusy(false));
+        }}>{bundle.name} · {bundle.count} item{bundle.count === 1 ? '' : 's'} · {new Date(bundle.updatedAt).toLocaleDateString()}</button>)}</section>}
     <div className="gallery-toolbar" inert={isProcessing || bundleBusy || undefined}>
       <label className="gallery-search"><Search size={16} /><input aria-label="Search images" placeholder="Search filenames or folders" value={query} onChange={(event) => { setSuggestion(null); setQuery(event.target.value); viewport.current?.scrollTo(0, 0); }} /></label>
       <select aria-label="Folder" value={folder} onChange={(event) => { setSuggestion(null); setFolder(event.target.value); viewport.current?.scrollTo(0, 0); }}><option value="">All folders</option>{folders.map((value) => <option key={value} value={value}>{value}</option>)}</select>
@@ -574,7 +583,7 @@ export default function PhotoSelection({ maxPhotos: collageMaxPhotos, onCreateCo
       }}>{isProcessing ? `Preparing ${processingProgress.current}/${processingProgress.total}` : intent === 'bundle' ? 'Prepare bundle' : trimming ? `Use ${trimIds.length} in collage` : selected.length > collageMaxPhotos ? `Choose up to ${collageMaxPhotos} from ${selected.length}` : 'Create collage'}<ArrowRight size={16} /></button>
     </footer>
     {viewer !== null && <GalleryViewer selectionLabel={selectionLabel} assets={viewer.assets} initialIndex={viewer.index} selected={selected} maxPhotos={maxPhotos} pool={pool} onToggle={(id) => select(id)} onClose={closeViewer} onView={(index) => { viewed.current = index; }} />}
-  </main></div>{bundleOpen && bundleDraft && <BundleEditor key={bundleDraft.id} draft={bundleDraft} initiallySaved={bundleSaved} onChange={(draft) => { setBundleDraft(draft); setBundleSaved(false); }} onSaved={() => { setBundleSaved(true); void refreshBundles(); }} onBack={() => {
-    setBundleOpen(false); setIntent('bundle'); setBundleSelected(bundleDraft.items.map((item) => item.id));
+  </main></div>{bundleOpen && bundleDraft && <BundleEditor key={bundleDraft.id} draft={bundleDraft} initiallySaved={bundleSaved} notice={bundleNotice} onChange={(draft) => { setBundleDraft(draft); setBundleSaved(false); }} onSaved={() => { setBundleSaved(true); void refreshBundles(); }} onBack={() => {
+    setBundleOpen(false); setIntent('bundle'); setBundleSelected(bundleItems(bundleDraft).map((item) => item.id));
   }} />}</>;
 }

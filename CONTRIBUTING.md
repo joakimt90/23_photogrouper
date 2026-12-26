@@ -6,7 +6,7 @@ Thanks for your interest in contributing! Photo Grouper is a privacy-first, clie
 
 Any contribution should preserve the project's two non-negotiables:
 
-1. **Privacy** — all image processing stays in the browser. No feature may upload, transmit, or persist a user's photos off-device.
+1. **Privacy** — all image processing stays in the browser. No feature may upload, transmit, or persist a user's photos off-device. The optional local handoff stays disabled by default and loopback-only.
 2. **Offline capability** — the app must keep working as an installed PWA without a network connection.
 
 ## Development Setup
